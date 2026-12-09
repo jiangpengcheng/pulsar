@@ -290,6 +290,23 @@ public interface AuthorizationProvider extends Closeable {
     }
 
     /**
+     * Checks whether a role can create or delete the target namespace. Providers that only
+     * implement tenant-level authorization retain their existing authorization behavior.
+     *
+     * @param namespaceName target namespace
+     * @param role role name
+     * @param operation {@link TenantOperation#CREATE_NAMESPACE} or {@link TenantOperation#DELETE_NAMESPACE}
+     * @param authData authenticated data of the role
+     * @return a future containing the authorization result
+     */
+    default CompletableFuture<Boolean> allowNamespaceLifecycleOperationAsync(NamespaceName namespaceName,
+                                                                              String role,
+                                                                              TenantOperation operation,
+                                                                              AuthenticationDataSource authData) {
+        return allowTenantOperationAsync(namespaceName.getTenant(), role, operation, authData);
+    }
+
+    /**
      * Check if a given <tt>role</tt> is allowed to execute a given <tt>operation</tt> on the namespace.
      *
      * @param namespaceName namespace name

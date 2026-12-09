@@ -27,6 +27,7 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeoutException;
+import java.util.function.BiFunction;
 import lombok.CustomLog;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.pulsar.broker.PulsarServerException;
@@ -595,19 +596,37 @@ public class AuthorizationService {
                                                                 String originalRole,
                                                                 String role,
                                                                 AuthenticationDataSource authData) {
+        return authorizeTenantOperation(originalRole, role, authData,
+                (principal, data) -> allowTenantOperationAsync(tenantName, operation, principal, data));
+    }
+
+    public CompletableFuture<Boolean> allowNamespaceLifecycleOperationAsync(NamespaceName namespaceName,
+                                                                            TenantOperation operation,
+                                                                            String originalRole,
+                                                                            String role,
+                                                                            AuthenticationDataSource authData) {
+        return authorizeTenantOperation(originalRole, role, authData, (principal, data) -> {
+            if (!this.conf.isAuthorizationEnabled()) {
+                return CompletableFuture.completedFuture(true);
+            }
+            return provider.allowNamespaceLifecycleOperationAsync(namespaceName, principal, operation, data);
+        });
+    }
+
+    private CompletableFuture<Boolean> authorizeTenantOperation(
+            String originalRole, String role, AuthenticationDataSource authData,
+            BiFunction<String, AuthenticationDataSource, CompletableFuture<Boolean>> authorize) {
         if (!isValidOriginalPrincipal(role, originalRole, authData)) {
             return CompletableFuture.completedFuture(false);
         }
         if (isProxyRole(role) && !isWebsocketPrinciple(originalRole)) {
-            CompletableFuture<Boolean> isRoleAuthorizedFuture = allowTenantOperationAsync(
-                    tenantName, operation, role, authData);
-            CompletableFuture<Boolean> isOriginalAuthorizedFuture = allowTenantOperationAsync(
-                    tenantName, operation, originalRole, originalPrincipalAuthData(authData));
+            CompletableFuture<Boolean> isRoleAuthorizedFuture = authorize.apply(role, authData);
+            CompletableFuture<Boolean> isOriginalAuthorizedFuture =
+                    authorize.apply(originalRole, originalPrincipalAuthData(authData));
             return isRoleAuthorizedFuture.thenCombine(isOriginalAuthorizedFuture,
                     (isRoleAuthorized, isOriginalAuthorized) -> isRoleAuthorized && isOriginalAuthorized);
-        } else {
-            return allowTenantOperationAsync(tenantName, operation, role, authData);
         }
+        return authorize.apply(role, authData);
     }
 
     public CompletableFuture<Boolean> allowBrokerOperationAsync(String clusterName,

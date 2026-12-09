@@ -196,6 +196,29 @@ public class AuthorizationServiceTest {
     }
 
     @Test(dataProvider = "roles")
+    public void testNamespaceLifecycleFallsBackForLegacyProvider(String role, String originalRole, boolean shouldPass)
+            throws Exception {
+        boolean isAuthorized = authorizationService.allowNamespaceLifecycleOperationAsync(
+                NamespaceName.get("tenant/namespace"), TenantOperation.DELETE_NAMESPACE, originalRole, role, null)
+                .get();
+        checkResult(shouldPass, isAuthorized);
+    }
+
+    @Test
+    public void testNamespaceLifecycleFallbackPreservesTenantAndOperation() {
+        NamespaceName namespace = NamespaceName.get("tenant/namespace");
+        AuthenticationDataSource authData = mock(AuthenticationDataSource.class);
+        AuthorizationProvider provider = mock(AuthorizationProvider.class, CALLS_REAL_METHODS);
+        when(provider.allowTenantOperationAsync(namespace.getTenant(), "role", TenantOperation.CREATE_NAMESPACE,
+                authData)).thenReturn(CompletableFuture.completedFuture(true));
+
+        assertTrue(provider.allowNamespaceLifecycleOperationAsync(
+                namespace, "role", TenantOperation.CREATE_NAMESPACE, authData).join());
+        verify(provider).allowTenantOperationAsync(namespace.getTenant(), "role", TenantOperation.CREATE_NAMESPACE,
+                authData);
+    }
+
+    @Test(dataProvider = "roles")
     public void testNamespaceOperationAsync(String role, String originalRole, boolean shouldPass) throws Exception {
         boolean isAuthorized = authorizationService.allowNamespaceOperationAsync(NamespaceName.get("public/default"),
                 NamespaceOperation.PACKAGES, originalRole, role, null).get();
@@ -366,6 +389,8 @@ public class AuthorizationServiceTest {
         assertTrue(service.allowTopicOperationAsync(topic, TopicOperation.PRODUCE, authParams).get());
         assertTrue(service.allowTenantOperationAsync("public", TenantOperation.CREATE_NAMESPACE, client, proxy,
                 authData).get());
+        assertTrue(service.allowNamespaceLifecycleOperationAsync(namespace, TenantOperation.CREATE_NAMESPACE,
+                client, proxy, authData).get());
         assertTrue(service.allowNamespaceOperationAsync(namespace, NamespaceOperation.GET_TOPICS, client, proxy,
                 authData).get());
         assertTrue(service.allowNamespacePolicyOperationAsync(namespace, PolicyName.ALL, PolicyOperation.READ,

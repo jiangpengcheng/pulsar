@@ -67,6 +67,7 @@ import org.apache.pulsar.client.api.PulsarClient;
 import org.apache.pulsar.client.api.Schema;
 import org.apache.pulsar.client.api.SubscriptionType;
 import org.apache.pulsar.client.impl.auth.AuthenticationToken;
+import org.apache.pulsar.common.naming.NamespaceName;
 import org.apache.pulsar.common.policies.data.AuthAction;
 import org.apache.pulsar.common.policies.data.AutoSubscriptionCreationOverride;
 import org.apache.pulsar.common.policies.data.AutoTopicCreationOverride;
@@ -89,6 +90,7 @@ import org.apache.pulsar.common.policies.data.RetentionPolicies;
 import org.apache.pulsar.common.policies.data.SubscribeRate;
 import org.apache.pulsar.common.policies.data.SubscriptionAuthMode;
 import org.apache.pulsar.common.policies.data.TenantInfo;
+import org.apache.pulsar.common.policies.data.TenantOperation;
 import org.apache.pulsar.packages.management.core.MockedPackagesStorageProvider;
 import org.apache.pulsar.packages.management.core.common.PackageMetadata;
 import org.apache.pulsar.security.MockedPulsarStandalone;
@@ -236,6 +238,42 @@ public class NamespaceAuthZTest extends MockedPulsarStandalone {
             throw new IllegalArgumentException("");
         }
         return execFlag;
+    }
+
+    @Test
+    public void testNamespaceLifecycleUsesTargetNamespace() throws Exception {
+        String suffix = UUID.randomUUID().toString();
+        NamespaceName allowed = NamespaceName.get("public/allowed-" + suffix);
+        String sibling = "public/sibling-" + suffix;
+        String subject = "namespace-owner-" + suffix;
+        String token = Jwts.builder().claim("sub", subject).signWith(SECRET_KEY).compact();
+
+        for (TenantOperation operation : List.of(TenantOperation.CREATE_NAMESPACE, TenantOperation.DELETE_NAMESPACE)) {
+            Mockito.doAnswer(invocation -> CompletableFuture.completedFuture(allowed.equals(invocation.getArgument(0))))
+                    .when(authorizationService).allowNamespaceLifecycleOperationAsync(
+                            Mockito.any(), Mockito.eq(operation), Mockito.any(), Mockito.eq(subject), Mockito.any());
+        }
+
+        try (PulsarAdmin owner = PulsarAdmin.builder()
+                .serviceHttpUrl(getPulsarService().getWebServiceAddress())
+                .authentication(new AuthenticationToken(token))
+                .build()) {
+            try {
+                owner.namespaces().createNamespace(allowed.toString());
+                Assert.assertThrows(PulsarAdminException.NotAuthorizedException.class,
+                        () -> owner.namespaces().createNamespace(sibling));
+                superUserAdmin.namespaces().createNamespace(sibling);
+                Assert.assertThrows(PulsarAdminException.NotAuthorizedException.class,
+                        () -> owner.namespaces().deleteNamespace(sibling));
+                owner.namespaces().deleteNamespace(allowed.toString());
+            } finally {
+                for (String namespace : List.of(allowed.toString(), sibling)) {
+                    if (superUserAdmin.namespaces().getNamespaces("public").contains(namespace)) {
+                        superUserAdmin.namespaces().deleteNamespace(namespace);
+                    }
+                }
+            }
+        }
     }
 
     @SneakyThrows

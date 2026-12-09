@@ -975,24 +975,41 @@ public abstract class PulsarWebResource {
     }
 
     public CompletableFuture<Void> validateTenantOperationAsync(String tenant, TenantOperation operation) {
+        return validateTenantOperationAsync(tenant, operation, null);
+    }
+
+    protected CompletableFuture<Void> validateNamespaceLifecycleOperationAsync(NamespaceName namespaceName,
+                                                                              TenantOperation operation) {
+        return validateTenantOperationAsync(namespaceName.getTenant(), operation, namespaceName);
+    }
+
+    private CompletableFuture<Void> validateTenantOperationAsync(String tenant, TenantOperation operation,
+                                                                 NamespaceName namespaceName) {
         if (pulsar().getConfiguration().isAuthenticationEnabled()
                 && pulsar().getBrokerService().isAuthorizationEnabled()) {
-            if (!isClientAuthenticated(clientAppId())) {
+            String role = clientAppId();
+            if (!isClientAuthenticated(role)) {
                 return FutureUtil.failedFuture(
                         new RestException(Status.UNAUTHORIZED, "Need to authenticate to perform the request"));
             }
 
-            return pulsar().getBrokerService().getAuthorizationService()
-                    .allowTenantOperationAsync(tenant, operation, originalPrincipal(), clientAppId(), clientAuthData())
-                    .thenAccept(isAuthorized -> {
-                        if (!isAuthorized) {
-                            throw new RestException(Status.UNAUTHORIZED,
-                                    String.format("Unauthorized to validateTenantOperation for"
-                                                    + " originalPrincipal [%s] and clientAppId [%s] "
-                                                    + "about operation [%s] on tenant [%s]",
-                                            originalPrincipal(), clientAppId(), operation.toString(), tenant));
-                        }
-                    });
+            AuthorizationService authorizationService = pulsar().getBrokerService().getAuthorizationService();
+            String originalRole = originalPrincipal();
+            AuthenticationDataSource authData = clientAuthData();
+            CompletableFuture<Boolean> authorized = namespaceName == null
+                    ? authorizationService.allowTenantOperationAsync(tenant, operation, originalRole, role, authData)
+                    : authorizationService.allowNamespaceLifecycleOperationAsync(
+                            namespaceName, operation, originalRole, role, authData);
+            return authorized.thenAccept(isAuthorized -> {
+                if (!isAuthorized) {
+                    throw new RestException(Status.UNAUTHORIZED,
+                            String.format("Unauthorized to validateTenantOperation for"
+                                            + " originalPrincipal [%s] and clientAppId [%s] "
+                                            + "about operation [%s] on %s [%s]",
+                                    originalRole, role, operation, namespaceName == null ? "tenant" : "namespace",
+                                    namespaceName == null ? tenant : namespaceName));
+                }
+            });
         }
         return CompletableFuture.completedFuture(null);
     }
