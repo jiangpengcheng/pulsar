@@ -153,7 +153,7 @@ public abstract class NamespacesBase extends AdminResource {
     }
 
     protected CompletableFuture<Void> internalCreateNamespace(Policies policies) {
-        return validateTenantOperationAsync(namespaceName.getTenant(), TenantOperation.CREATE_NAMESPACE)
+        return validateNamespaceLifecycleOperationAsync(namespaceName, TenantOperation.CREATE_NAMESPACE)
                 .thenCompose(__ -> validatePoliciesReadOnlyAccessAsync())
                 .thenCompose(__ -> validatePoliciesAsync(namespaceName, policies))
                 .thenCompose(__ -> {
@@ -499,7 +499,7 @@ public abstract class NamespacesBase extends AdminResource {
 
     private CompletableFuture<Policies> precheckWhenDeleteNamespace(NamespaceName nsName, boolean force) {
         CompletableFuture<Policies> preconditionCheck =
-                validateTenantOperationAsync(nsName.getTenant(), TenantOperation.DELETE_NAMESPACE)
+                validateNamespaceLifecycleOperationAsync(nsName, TenantOperation.DELETE_NAMESPACE)
                         .thenCompose(__ -> validatePoliciesReadOnlyAccessAsync())
                         .thenCompose(__ -> {
                             if (force && !pulsar().getConfiguration().isForceDeleteNamespaceAllowed()) {
